@@ -1,7 +1,7 @@
 // Service worker: entrega o painel direto do cache do celular (abre na hora)
 // e atualiza em segundo plano quando o notebook responde.
-const CACHE = 'deck-v3';
-const SHELL = ['/', '/tiles.css', '/deck.js', '/manifest.webmanifest', '/app-icon-192.png'];
+const CACHE = 'deck-v4';
+const SHELL = ['/', '/tiles.css', '/deck.js', '/glyphs.js', '/manifest.webmanifest', '/app-icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));
