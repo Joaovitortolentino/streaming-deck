@@ -19,7 +19,7 @@ Toque num botão no celular e o programa abre no notebook, com menos de 10 ms en
 - **Abre sozinho ao plugar o cabo**: o servidor detecta o celular na hora, liga a tela e abre o painel.
 - **Resposta rápida**: conexão permanente (WebSocket) através do próprio cabo USB (`adb reverse`).
 - **Se o programa já estiver aberto**, o botão só traz a janela para a frente, em vez de abrir outra cópia.
-- **Página "Controles" pronta**: anterior, play/pausar, próximo, volume −/+, brilho −/+ e microfone (liga/muta). Cada botão mostra o nível atual (volume %, brilho %, microfone ligado ou mudo). Os botões de mídia funcionam com YouTube, Spotify e outros players.
+- **Página "Controles" pronta**: anterior, play/pausar, próximo, volume −/+, brilho −/+ e microfone (liga/muta). Cada botão mostra o nível atual (volume %, brilho %, microfone ligado ou mudo), e o PC exibe o indicador na tela: o nativo do Windows para volume e um no estilo Windows 11 para brilho e microfone. Os botões de mídia funcionam com YouTube, Spotify e outros players.
 - **YouTube com mini player no deck**: o botão abre o YouTube numa janela própria no PC e o vídeo aparece numa telinha no celular, com anterior, play/pausar, próximo, volume, barra de progresso e toque duplo para voltar ou avançar 10 s. Para continuar assistindo só no deck, minimize a janela no PC ou toque em "Esconder no PC"; o áudio continua no PC. Requer Brave, Chrome ou Edge instalado.
 - **Privado por padrão**: o servidor só escuta em `127.0.0.1`. Nada fica exposto na rede.
 - **Sem dependências Python**: usa apenas a biblioteca padrão.

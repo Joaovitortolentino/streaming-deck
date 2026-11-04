@@ -754,16 +754,131 @@ class SysHost:
         if a in ("media_play", "media_next", "media_prev"):
             press_vk(VK[a])
             return None
-        mapping = {"vol_up": "vol 5", "vol_down": "vol -5", "vol_mute": "mute",
-                   "bright_up": "bright 10", "bright_down": "bright -10",
+        if a in ("vol_up", "vol_down", "vol_mute"):
+            # teclas de volume do proprio Windows: aparece o indicador nativo de volume na tela
+            for _ in range(1 if a == "vol_mute" else 2):   # 2 toques = 4%
+                press_vk(VK[a])
+            time.sleep(0.06)
+            return self.cmd("quick")
+        mapping = {"bright_up": "bright 10", "bright_down": "bright -10",
                    "mic_toggle": "mic toggle", "mic_on": "mic on", "mic_off": "mic off"}
         if a not in mapping:
             raise ValueError(f"acao desconhecida: {a}")
-        before = dict(self.state)
         st = self.cmd(mapping[a])
-        if a.startswith("vol") and st == before and a in VK:  # reserva: teclas de volume
-            press_vk(VK[a])
+        if a.startswith("bright") and st.get("bright") is not None:
+            OSD.show("bright", st["bright"])
+        elif a.startswith("mic") and st.get("mic") is not None:
+            OSD.show("mic", st["mic"])
         return st
+
+
+class Osd:
+    """Indicador na tela do PC (estilo Windows 11) para brilho e microfone.
+    Nao rouba o foco e deixa os cliques passarem."""
+
+    def __init__(self):
+        self.q = _queue.Queue()
+        self.started = False
+
+    def show(self, kind, value):
+        if not IS_WIN:
+            return
+        if not self.started:
+            self.started = True
+            threading.Thread(target=self._run, daemon=True).start()
+        self.q.put((kind, value))
+
+    def _run(self):
+        try:
+            import tkinter as tk
+        except Exception:
+            log.warning("tkinter indisponivel: indicador de brilho/microfone desativado")
+            return
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            pass
+        KEY = "#010203"   # cor transparente (cantos arredondados)
+        root = tk.Tk()
+        root.overrideredirect(True)
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", 0.0)
+        root.configure(bg=KEY)
+        try:
+            root.attributes("-transparentcolor", KEY)
+        except Exception:
+            pass
+        sc = root.winfo_fpixels("1i") / 96.0
+        W, H = int(232 * sc), int(52 * sc)
+        cv = tk.Canvas(root, width=W, height=H, bg=KEY, highlightthickness=0)
+        cv.pack()
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.geometry(f"{W}x{H}+{(sw - W) // 2}+{sh - H - int(72 * sc)}")
+        root.update_idletasks()
+        try:  # sem foco, fora da barra de tarefas, clique atravessa
+            hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+            ex = ctypes.windll.user32.GetWindowLongW(hwnd, -20)
+            ctypes.windll.user32.SetWindowLongW(hwnd, -20, ex | 0x80 | 0x20 | 0x08000000 | 0x80000)
+        except Exception:
+            pass
+        import tkinter.font as tkfont
+        fams = set(tkfont.families(root))
+        state = {"hide": None, "alpha": 0.0,
+                 "icons": "Segoe Fluent Icons" if "Segoe Fluent Icons" in fams else "Segoe MDL2 Assets"}
+
+        def rrect(x1, y1, x2, y2, r, **kw):
+            pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+                   x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+            return cv.create_polygon(pts, smooth=True, **kw)
+
+        def draw(kind, value):
+            cv.delete("all")
+            rrect(1, 1, W - 1, H - 1, int(16 * sc), fill="#202020", outline="#3a3a3a")
+            icon_font = (state["icons"], 14, "normal")
+            txt_font = ("Segoe UI Variable Text", int(10), "normal")
+            cx, cy = int(28 * sc), H // 2
+            if kind == "bright":
+                cv.create_text(cx, cy, text="\uE706", fill="#ffffff", font=icon_font)
+                x1, x2 = int(52 * sc), W - int(52 * sc)
+                cv.create_line(x1, cy, x2, cy, fill="#5c5c5c", width=max(2, int(4 * sc)), capstyle="round")
+                xv = x1 + (x2 - x1) * max(0, min(100, value)) / 100
+                cv.create_line(x1, cy, xv, cy, fill="#4cc2ff", width=max(2, int(4 * sc)), capstyle="round")
+                cv.create_oval(xv - 8 * sc, cy - 8 * sc, xv + 8 * sc, cy + 8 * sc, fill="#4cc2ff", outline="#2b2b2b", width=max(2, int(3 * sc)))
+                cv.create_text(W - int(26 * sc), cy, text=str(int(value)), fill="#ffffff", font=txt_font)
+            else:
+                on = bool(value)
+                cv.create_text(cx, cy, text="\uE720" if on else "\uEC54", fill="#ffffff" if on else "#ff6b6b", font=icon_font)
+                cv.create_text(int(52 * sc), cy, anchor="w", font=txt_font, fill="#ffffff",
+                               text="Microfone ligado" if on else "Microfone mudo")
+
+        def fade():
+            state["alpha"] = max(0.0, state["alpha"] - 0.12)
+            root.attributes("-alpha", state["alpha"])
+            if state["alpha"] > 0:
+                root.after(16, fade)
+
+        def poll():
+            item = None
+            try:
+                while True:
+                    item = self.q.get_nowait()
+            except _queue.Empty:
+                pass
+            if item:
+                draw(*item)
+                root.attributes("-topmost", True)
+                state["alpha"] = 0.97
+                root.attributes("-alpha", state["alpha"])
+                if state["hide"]:
+                    root.after_cancel(state["hide"])
+                state["hide"] = root.after(1500, fade)
+            root.after(25, poll)
+
+        poll()
+        root.mainloop()
+
+
+OSD = Osd()
 
 
 SYS = SysHost()
