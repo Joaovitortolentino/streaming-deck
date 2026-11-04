@@ -1,0 +1,6 @@
+# guardar exatamente como estao (CRLF nos scripts do Windows)
+*.bat -text
+*.vbs -text
+*.ps1 -text
+*.png binary
+*.jpg binary

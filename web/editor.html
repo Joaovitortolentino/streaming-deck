@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streaming Deck · Editor</title>
+<link rel="icon" href="/app-icon-192.png">
+<link rel="stylesheet" href="/tiles.css">
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo"></span>STREAMING DECK <small>editor</small></div>
+  <div id="adb" class="pill">verificando celular…</div>
+</header>
+
+<main>
+  <aside id="left" class="panel">
+    <h3>Aparência</h3>
+    <label class="row">Fundo (cor de luz)<input type="color" data-theme="bg1"></label>
+    <label class="row">Fundo (cor base)<input type="color" data-theme="bg2"></label>
+    <label class="row">Cor do brilho<input type="color" data-theme="glow"></label>
+    <label class="row">Cor do vidro<input type="color" data-theme="tile"></label>
+    <label class="col">Opacidade do vidro <input type="range" min="0" max="0.5" step="0.01" data-theme="tileAlpha"></label>
+    <label class="col">Arredondamento <input type="range" min="0" max="60" step="1" data-theme="radius"></label>
+    <label class="col">Tamanho do ícone <input type="range" min="0.3" max="0.9" step="0.01" data-theme="iconScale"></label>
+    <label class="row">Mostrar nomes<input type="checkbox" data-theme="showLabels"></label>
+
+    <h3>Grade por página</h3>
+    <div class="row">
+      <label>Colunas <input type="number" min="1" max="8" id="cols"></label>
+      <label>Linhas <input type="number" min="1" max="5" id="rows"></label>
+    </div>
+
+    <h3>Celular</h3>
+    <label class="row">Abrir o deck ao conectar<input type="checkbox" data-phone="autoOpen"></label>
+    <label class="row">Manter tela ligada no USB<input type="checkbox" data-phone="stayAwake"></label>
+
+    <h3>Temas rápidos</h3>
+    <div id="presets"></div>
+  </aside>
+
+  <section id="center">
+    <div id="tabs"></div>
+    <div class="pagebar">
+      <input id="pagename" placeholder="Nome da página">
+      <button id="delpage" class="ghost danger">Excluir página</button>
+    </div>
+    <div id="previewwrap">
+      <div id="preview" class="deck"></div>
+    </div>
+    <p class="hint">Clique num espaço vazio para adicionar · Arraste os botões para reorganizar · Solte numa aba para mover de página</p>
+  </section>
+
+  <aside id="right" class="panel"></aside>
+</main>
+
+<div id="toast"></div>
+<input type="file" id="iconfile" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+<script src="/editor.js"></script>
+</body>
+</html>

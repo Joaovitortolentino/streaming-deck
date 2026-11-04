@@ -1,0 +1,14 @@
+# dados locais de cada usuario
+config/*
+!config/.gitkeep
+logs/
+tools/platform-tools/
+tools/*.zip
+tools/bench.flag
+
+# Python / sistema
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+desktop.ini
