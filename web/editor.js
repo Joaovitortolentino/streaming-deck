@@ -84,6 +84,9 @@
   }
 
   function tileHTML(b) {
+    if ((b.type === 'sys' || b.type === 'youtube') && window.DECK_GLYPHS) {
+      return `<div class="tile" draggable="true" title="${esc(b.name)}">${window.DECK_GLYPHS.tile(b, {})}<span class="label">${esc(b.name)}</span></div>`;
+    }
     const icon = b.icon
       ? `<img src="/icons/${encodeURIComponent(b.icon)}?v=${encodeURIComponent(b.iconV || '')}" alt="">`
       : `<span class="letter">${esc((b.name || '?').trim()[0] || '?')}</span>`;
@@ -114,19 +117,20 @@
     }
     const b = page().buttons[S.sel];
     if (!b) return renderAdd(el);
-    const typeLabel = { app: 'Programa instalado', path: 'Arquivo / pasta', url: 'Site' }[b.type] || b.type;
+    const typeLabel = { app: 'Programa instalado', path: 'Arquivo / pasta', url: 'Site', sys: 'Controle do sistema', youtube: 'YouTube com mini player no deck' }[b.type] || b.type;
+    const special = b.type === 'sys' || b.type === 'youtube';
     el.innerHTML = `<h3>Botão</h3>
-      <div class="bigicon">${b.icon ? `<img src="/icons/${encodeURIComponent(b.icon)}?v=${encodeURIComponent(b.iconV || '')}">` : '<span class="muted">sem ícone</span>'}</div>
+      <div class="bigicon">${special && window.DECK_GLYPHS ? `<div class="tile" style="--size:96px;--icon:.8;width:96px;height:96px;background:none;box-shadow:none">${window.DECK_GLYPHS.tile(b, {})}</div>` : b.icon ? `<img src="/icons/${encodeURIComponent(b.icon)}?v=${encodeURIComponent(b.iconV || '')}">` : '<span class="muted">sem ícone</span>'}</div>
       <div class="stack">
         <label>Nome<input id="f-name" value="${esc(b.name)}"></label>
-        <div class="meta">${esc(typeLabel)}<br>${esc(b.target)}</div>
+        <div class="meta">${esc(typeLabel)}${b.target ? '<br>' + esc(b.target) : ''}${b.type === 'youtube' ? '<br>Abre o YouTube numa janela própria no notebook e mostra o vídeo no deck, com controles.' : ''}</div>
         ${b.type === 'path' ? `<label>Argumentos (opcional)<input id="f-args" value="${esc(b.args || '')}" placeholder="ex: --new-window"></label>` : ''}
-        ${b.type !== 'url' ? `<label class="row">Se já estiver aberto, só trazer para a frente<input type="checkbox" id="f-focus" ${b.focusIfOpen !== false ? 'checked' : ''}></label>` : ''}
+        ${!special && b.type !== 'url' ? `<label class="row">Se já estiver aberto, só trazer para a frente<input type="checkbox" id="f-focus" ${b.focusIfOpen !== false ? 'checked' : ''}></label>` : ''}
         <label>Mover para a página<select id="f-move">${S.cfg.pages.map((p, i) => `<option value="${i}" ${i === S.page ? 'selected' : ''}>${esc(p.name || 'Página ' + (i + 1))}</option>`).join('')}</select></label>
         <div class="btns">
           <button class="primary" id="f-test">Testar</button>
-          <button id="f-icon">Trocar ícone</button>
-          <button id="f-reicon" class="ghost">Reextrair ícone</button>
+          ${special ? '' : `<button id="f-icon">Trocar ícone</button>
+          <button id="f-reicon" class="ghost">Reextrair ícone</button>`}
         </div>
         <div class="btns">
           <button id="f-left" class="ghost">← Mover</button>
@@ -142,8 +146,8 @@
       const r = await post('/api/launch', { id: b.id }).catch(() => ({ ok: false, error: 'servidor offline' }));
       toast(r.ok ? `${r.result === 'focado' ? 'Trazido para a frente' : 'Aberto'} em ${r.ms} ms` : 'Falhou: ' + r.error);
     };
-    $('f-icon').onclick = () => { $('iconfile').value = ''; $('iconfile').click(); };
-    $('f-reicon').onclick = async () => {
+    if ($('f-icon')) $('f-icon').onclick = () => { $('iconfile').value = ''; $('iconfile').click(); };
+    if ($('f-reicon')) $('f-reicon').onclick = async () => {
       toast('Extraindo ícone…');
       const r = await post('/api/make-icon', { type: b.type, target: b.target, force: true });
       if (r.ok) { b.icon = r.icon; b.iconV = Date.now(); renderPreview(); renderInspector(); save(); toast('Ícone atualizado'); }
@@ -161,6 +165,7 @@
         <button data-tab="apps" class="${tab === 'apps' ? 'on' : ''}">Programas</button>
         <button data-tab="path" class="${tab === 'path' ? 'on' : ''}">Arquivo/Pasta</button>
         <button data-tab="url" class="${tab === 'url' ? 'on' : ''}">Site</button>
+        <button data-tab="ctrl" class="${tab === 'ctrl' ? 'on' : ''}">Controles</button>
       </div>
       <div id="addbody"></div>`;
     el.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.addTab = b.dataset.tab; renderAdd(el); });
@@ -193,6 +198,15 @@
         if (!path) return toast('Informe o caminho');
         addButton({ name: $('p-name').value.trim() || path.split(/[\\/]/).pop(), type: 'path', target: path, args: $('p-args').value.trim(), exe: /\.exe$/i.test(path) ? path : '' });
       };
+    } else if (tab === 'ctrl') {
+      const G = window.DECK_GLYPHS;
+      const items = [{ a: '__yt', n: 'YouTube com mini player', yt: true }].concat(G ? G.ACTIONS : []);
+      body.innerHTML = `<div id="applist">${items.map((x, i) => `<button data-ctrl="${i}" style="display:flex;align-items:center;gap:10px"><span class="tile" style="--size:34px;--icon:1;width:34px;height:34px;background:none;box-shadow:none;flex:none">${G ? G.tile(x.yt ? { type: 'youtube' } : { type: 'sys', action: x.a }, {}) : ''}</span>${esc(x.n)}</button>`).join('')}</div>`;
+      body.querySelectorAll('[data-ctrl]').forEach(btn => btn.onclick = () => {
+        const x = items[+btn.dataset.ctrl];
+        if (x.yt) addButton({ name: 'YouTube', type: 'youtube', target: 'https://www.youtube.com', focusIfOpen: false });
+        else addButton({ name: x.n.replace(/ \(.*\)$/, ''), type: 'sys', action: x.a, target: '', focusIfOpen: false });
+      });
     } else {
       body.innerHTML = `<div class="stack">
         <label>Endereço<input id="u-url" type="url" placeholder="https://instagram.com"></label>
@@ -233,6 +247,7 @@
     const b = { id: uid(), args: '', focusIfOpen: true, icon: null, ...partial };
     page().buttons[slot] = b;
     renderPreview(); renderInspector(); save();
+    if (b.type === 'sys' || b.type === 'youtube') { toast('Adicionado'); return; }
     toast('Extraindo ícone…');
     try {
       const r = await post('/api/make-icon', { type: b.type, target: b.target });

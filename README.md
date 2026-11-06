@@ -19,6 +19,8 @@ Toque num botão no celular e o programa abre no notebook, com menos de 10 ms en
 - **Abre sozinho ao plugar o cabo**: o servidor detecta o celular na hora, liga a tela e abre o painel.
 - **Resposta rápida**: conexão permanente (WebSocket) através do próprio cabo USB (`adb reverse`).
 - **Se o programa já estiver aberto**, o botão só traz a janela para a frente, em vez de abrir outra cópia.
+- **Página "Controles" pronta**: anterior, play/pausar, próximo, volume −/+, brilho −/+ e microfone (liga/muta). Cada botão mostra o nível atual (volume %, brilho %, microfone ligado ou mudo), e o PC exibe o indicador na tela: o nativo do Windows para volume e um no estilo Windows 11 para brilho e microfone. Os botões de mídia funcionam com YouTube, Spotify e outros players.
+- **YouTube com mini player no deck**: o botão abre o YouTube numa janela própria no PC e o vídeo aparece numa telinha no celular, com anterior, play/pausar, próximo, volume, barra de progresso e toque duplo para voltar ou avançar 10 s. Para continuar assistindo só no deck, minimize a janela no PC ou toque em "Esconder no PC"; o áudio continua no PC. Requer Brave, Chrome ou Edge instalado.
 - **Privado por padrão**: o servidor só escuta em `127.0.0.1`. Nada fica exposto na rede.
 - **Sem dependências Python**: usa apenas a biblioteca padrão.
 
@@ -72,7 +74,9 @@ Rode **`LIGAR INICIO AUTOMATICO.bat`**. O servidor passa a iniciar escondido sem
 - **Tipos de atalho:**
   - programa instalado, com busca por nome;
   - qualquer arquivo, `.exe`, `.bat` ou pasta, com argumentos opcionais;
-  - site (abre no navegador padrão).
+  - site (abre no navegador padrão);
+  - controles do sistema e YouTube com mini player (aba **Controles** do editor).
+- **YouTube:** na primeira vez, a janela do YouTube abre num perfil separado do navegador. Se quiser suas inscrições e recomendações, faça login nela uma vez.
 - **No celular:** deslize para os lados para trocar de página. O pontinho verde no canto indica a conexão com o PC.
 
 ## Scripts incluídos
@@ -115,6 +119,8 @@ Celular (app PWA no Chrome)  ──WebSocket──►  cabo USB (adb reverse tcp
 - `server/server.py`: servidor HTTP + WebSocket (biblioteca padrão do Python). Também monitora o celular via `adb track-devices` e executa os atalhos.
 - `server/icon.ps1`: extrai o ícone do programa pela API de imagens do Shell do Windows.
 - `server/apps.ps1`: lista os programas do Menu Iniciar, incluindo apps da Microsoft Store.
+- `server/sistema.ps1`: controle de volume, microfone (Core Audio) e brilho (WMI), mantido aberto para responder em milissegundos.
+- **YouTube:** o servidor controla uma janela do navegador pelo Chrome DevTools Protocol (porta local 9229) e envia cerca de 12 quadros por segundo do vídeo para o celular. Quando você "minimiza", a janela é movida para fora da tela, e assim o vídeo continua sendo desenhado.
 - `web/`: telas do celular (`deck.*`) e do editor (`editor.*`), além do service worker que deixa o app abrir na hora.
 - `config/`: seus botões e cores (`deck.json`) e os ícones extraídos. Essa pasta é criada na sua máquina e não vai para o repositório.
 

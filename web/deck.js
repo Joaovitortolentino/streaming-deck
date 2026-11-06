@@ -10,6 +10,8 @@
   let ws = null, wsReady = false, seq = 0, retry = 300;
   const pending = new Map();      // n -> {t, tile}
   const pings = new Map();        // n -> resolve
+  let sysState = {}, btnById = {};
+  const GL = window.DECK_GLYPHS;
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const rgb = h => {
@@ -36,6 +38,9 @@
   }
 
   function tileHTML(b) {
+    if ((b.type === 'sys' || b.type === 'youtube') && GL) {
+      return `<button class="tile" data-id="${esc(b.id)}" data-glyph="1" aria-label="${esc(b.name)}">${GL.tile(b, sysState)}<span class="label">${esc(b.name)}</span></button>`;
+    }
     const icon = b.icon
       ? `<img src="/icons/${encodeURIComponent(b.icon)}?v=${encodeURIComponent(b.iconV || 1)}" alt="" decoding="async">`
       : `<span class="letter">${esc((b.name || '?').trim()[0] || '?')}</span>`;
@@ -46,6 +51,8 @@
     applyTheme();
     const cap = cfg.grid.cols * cfg.grid.rows;
     const list = cfg.pages.filter(p => (p.buttons || []).some(Boolean));
+    btnById = {};
+    list.forEach(p => (p.buttons || []).forEach(b => { if (b) btnById[b.id] = b; }));
     $empty.style.display = list.length ? 'none' : 'grid';
     $pages.innerHTML = list.map(p => {
       let h = '';
@@ -101,6 +108,7 @@
     ws.onopen = () => {
       wsReady = true; retry = 300; setOnline(true);
       ws.send(JSON.stringify({ t: 'hello', v: version }));
+      if (ytOpen) ws.send(JSON.stringify({ t: 'ytsub', on: true }));
       if (!connect.reported) {
         connect.reported = true;
         const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
@@ -121,6 +129,19 @@
         const r = pings.get(m.n); if (r) { pings.delete(m.n); r(); }
       } else if (m.t === 'cfg') {
         setConfig(m.cfg, true);
+      } else if (m.t === 'build') {
+        // app atualizado no notebook: recarrega uma vez para usar a versao nova
+        let old = null; try { old = localStorage.getItem('deck_build'); localStorage.setItem('deck_build', m.b); } catch (e) {}
+        if (old && old !== m.b) {
+          const go = () => location.reload();
+          (window.caches ? caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))) : Promise.resolve()).then(go, go);
+        }
+      } else if (m.t === 'sys') {
+        delete m.t; sysState = m; refreshGlyphs();
+      } else if (m.t === 'yt') {
+        ytFrame(m);
+      } else if (m.t === 'yterr') {
+        toast(m.err || 'Erro no YouTube');
       } else if (m.t === 'bench') {
         bench();
       } else if (m.t === 'v') {
@@ -156,6 +177,8 @@
   document.addEventListener('pointerup', goFullscreen, { once: true });
 
   function fire(t) {
+    const b = btnById[t.dataset.id];
+    if (b && b.type === 'youtube') openPlayer();
     if (wsReady) {
       const n = ++seq;
       pending.set(n, { t: performance.now(), tile: t });
@@ -185,10 +208,108 @@
     try { if (!lock && 'wakeLock' in navigator) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {}
   }
   document.addEventListener('visibilitychange', () => {
+    if (ytOpen && wsReady) ws.send(JSON.stringify({ t: 'ytsub', on: document.visibilityState === 'visible' }));
     if (document.visibilityState === 'visible') {
       keepAwake();
       if (!wsReady) { retry = 100; connect(); }
     }
+  });
+
+  // ---------------------------------------------------------------- controles do sistema
+  function refreshGlyphs() {
+    if (!GL) return;
+    $pages.querySelectorAll('.tile[data-glyph]').forEach(t => {
+      const b = btnById[t.dataset.id];
+      if (b) t.innerHTML = GL.tile(b, sysState) + `<span class="label">${esc(b.name)}</span>`;
+    });
+  }
+
+  // ---------------------------------------------------------------- mini player do YouTube
+  const $yt = document.getElementById('yt'), $img = document.getElementById('ytimg'), $msg = document.getElementById('ytmsg');
+  const $ytTitle = document.getElementById('yttitle'), $ytTime = document.getElementById('yttime');
+  const $prog = document.getElementById('ytprog'), $vol = document.getElementById('ytvol');
+  const $hide = document.getElementById('ythide'), $toggle = $yt.querySelector('[data-yt=toggle]');
+  let ytOpen = false, ytLast = {}, ytFrameAt = 0, ytGuard = 0;
+  if (GL) {
+    $yt.querySelector('[data-yt=prev]').innerHTML = GL.G.prev;
+    $yt.querySelector('[data-yt=next]').innerHTML = GL.G.next;
+    $yt.querySelector('[data-yt="vol-"]').innerHTML = GL.G.vol_down;
+    $yt.querySelector('[data-yt="vol+"]').innerHTML = GL.G.vol_up;
+    $toggle.innerHTML = GL.G.play;
+    document.getElementById('ytclose').innerHTML = GL.G.close + 'Voltar ao deck';
+  }
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+  function setHideLabel(hidden) {
+    $hide.dataset.yt = hidden ? 'show' : 'hide';
+    $hide.innerHTML = GL ? (hidden ? GL.G.show + 'Mostrar no PC' : GL.G.hide + 'Esconder no PC') : (hidden ? 'Mostrar no PC' : 'Esconder no PC');
+  }
+  setHideLabel(false);
+  function openPlayer() {
+    ytGuard = performance.now() + 500;  // ignora o "clique fantasma" do toque que abriu o player
+    ytOpen = true; $yt.classList.add('on');
+    $msg.hidden = false; $msg.textContent = 'Abrindo o YouTube no notebook…';
+    if (wsReady) ws.send(JSON.stringify({ t: 'ytsub', on: true }));
+  }
+  function closePlayer() {
+    ytOpen = false; $yt.classList.remove('on');
+    if (wsReady) ws.send(JSON.stringify({ t: 'ytsub', on: false }));
+  }
+  function ytFrame(m) {
+    if (!ytOpen) return;
+    if (m.off) {
+      $msg.hidden = false;
+      $msg.innerHTML = 'O YouTube não está aberto no notebook.<br><button class="yt-pill" id="ytreopen">Abrir no notebook</button>';
+      const r = document.getElementById('ytreopen');
+      if (r) r.onclick = () => { const b = Object.values(btnById).find(x => x.type === 'youtube'); if (b && wsReady) ws.send(JSON.stringify({ t: 'launch', id: b.id, n: ++seq })); $msg.textContent = 'Abrindo…'; };
+      return;
+    }
+    setHideLabel(!!m.hidden);
+    if (m.none) {
+      $msg.hidden = false; $msg.textContent = 'Escolha um vídeo no YouTube do notebook.';
+      $ytTitle.textContent = m.title || 'YouTube'; $ytTime.textContent = ''; $prog.style.width = '0';
+      return;
+    }
+    $msg.hidden = true;
+    if (m.f) $img.src = m.f;
+    ytLast = m; ytFrameAt = performance.now();
+    if ($ytTitle.textContent !== m.title) $ytTitle.textContent = m.title || '';
+    $ytTime.textContent = `${fmt(m.cur)} / ${fmt(m.dur)}`;
+    $prog.style.width = (m.dur ? Math.min(100, 100 * m.cur / m.dur) : 0) + '%';
+    $vol.textContent = m.muted ? 'mudo' : (m.vol + '%');
+    const icon = m.paused ? 'play' : 'pause';
+    if ($toggle.dataset.icon !== icon && GL) { $toggle.dataset.icon = icon; $toggle.innerHTML = GL.G[icon]; }
+  }
+  function ytSend(a, v) {
+    if (navigator.vibrate) navigator.vibrate(8);
+    if (wsReady) ws.send(JSON.stringify({ t: 'yt', a, v }));
+  }
+  $yt.addEventListener('click', e => {
+    if (performance.now() < ytGuard) return;
+    const b = e.target.closest('[data-yt]');
+    if (b) {
+      const a = b.dataset.yt;
+      if (a === 'vol+') return ytSend('vol', 10);
+      if (a === 'vol-') return ytSend('vol', -10);
+      return ytSend(a);
+    }
+    if (e.target.closest('#ytclose')) closePlayer();
+  });
+  document.getElementById('ytbar').addEventListener('pointerdown', e => {
+    if (performance.now() < ytGuard) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+    $prog.style.width = (f * 100) + '%';
+    ytSend('seek', f);
+  });
+  // toque duplo na imagem: lado esquerdo volta 10 s, lado direito avanca 10 s
+  let lastTap = 0;
+  $img.parentElement.addEventListener('pointerup', e => {
+    const now = performance.now();
+    if (now - lastTap < 320) {
+      const r = e.currentTarget.getBoundingClientRect();
+      ytSend('skip', (e.clientX - r.left) < r.width / 2 ? -10 : 10);
+      lastTap = 0;
+    } else lastTap = now;
   });
 
   // ---------------------------------------------------------------- benchmark (abrir com ?bench)
