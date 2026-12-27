@@ -491,7 +491,7 @@ class AdbWatcher(threading.Thread):
 
     def run(self):
         if not ADB.exists():
-            self.status["message"] = "ADB nao encontrado. Rode o INSTALAR.bat."
+            self.status["message"] = "ADB nao encontrado. Rode tools\\instalar_adb.bat."
             return
         self.adb("start-server", timeout=40)
         threading.Thread(target=self.keep_reverse, daemon=True).start()
@@ -1695,7 +1695,13 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/config":
                 if not isinstance(data.get("pages"), list) or not data["pages"]:
                     return self._send(400, {"ok": False, "error": "config invalida"})
-                return self._send(200, {"ok": True, "version": save_config(data)})
+                ver = save_config(data)
+                if data.get("phone", {}).get("usb") and not watcher.is_alive():
+                    try:
+                        watcher.start()      # ligou o modo cabo no editor: comeca a vigiar o USB sem reiniciar
+                    except RuntimeError:     # ja rodou antes (ex.: ADB faltando): precisa reiniciar o servidor
+                        pass
+                return self._send(200, {"ok": True, "version": ver})
             if p == "/api/make-icon":
                 fn = make_icon(data.get("type", "path"), data.get("target", ""), bool(data.get("force")))
                 return self._send(200, {"ok": bool(fn), "icon": fn})

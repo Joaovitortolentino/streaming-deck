@@ -104,3 +104,8 @@ button:disabled { opacity: .5; cursor: default; }
 .wifi .qr img, .wifi .qr canvas { display: block; }
 .wifi .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-top: 8px; }
 .wifi button { width: 100%; margin-top: 8px; }
+.wifi .passos { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.wifi .passos summary { cursor: pointer; font-weight: 600; color: var(--text); }
+.wifi .passos ol { margin: 8px 0 0; padding-left: 18px; line-height: 1.5; color: var(--muted); }
+.wifi .passos b { color: var(--text); word-break: break-all; }
+.wifi .passos button { width: auto; margin: 4px 0 0; padding: 4px 10px; font-size: 12px; }

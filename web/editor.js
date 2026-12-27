@@ -389,9 +389,18 @@
       <div class="lbl">Celulares conectados</div>
       <div>${w.phones.length ? w.phones.map(esc).join('<br>') : '<span class="muted">nenhum</span>'}</div>
       ${w.ips.length > 1 ? `<div class="lbl">Outros endereços</div><div class="addr">${w.ips.slice(1).map(ip => esc(`http://${ip}:${w.port}`)).join('<br>')}</div>` : ''}
+      <details class="passos"${w.phones.length ? '' : ' open'}><summary>Primeira vez? Passo a passo no celular</summary><ol>
+        <li>Conecte o celular no <b>mesmo Wi-Fi</b> deste PC.</li>
+        <li>No Chrome do celular, abra <b>chrome://flags</b> e procure <b>Insecure origins treated as secure</b>.</li>
+        <li>No campo, escreva <b>${esc(url)}</b>, mude para <b>Enabled</b> e toque em <b>Relaunch</b>.
+          <button id="wifi-copy" class="ghost">Copiar endereço</button></li>
+        <li>Abra o endereço acima (ou leia o QR code) e digite o PIN.</li>
+        <li>No menu <b>⋮</b> do Chrome, toque em <b>Instalar app</b>. Depois, abra sempre pelo ícone.</li>
+      </ol></details>
       <button id="wifi-pin" class="ghost">Gerar novo PIN (desconecta os celulares)</button>`;
     if (window.QRCode) new QRCode($('qr'), { text: `${url}/?k=${w.pin}`, width: 168, height: 168, correctLevel: QRCode.CorrectLevel.M });
     else { $('qr').remove(); $('qrtxt').remove(); }
+    $('wifi-copy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Endereço copiado'), () => toast(url));
     $('wifi-pin').onclick = async () => {
       if (!confirm('Gerar um novo PIN? Os celulares pareados precisarão digitar o PIN novo.')) return;
       await post('/api/wifi', { newPin: true }); wifiKey = ''; renderWifi(); toast('Novo PIN gerado');

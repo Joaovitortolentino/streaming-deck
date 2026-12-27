@@ -44,48 +44,47 @@ O tempo para o programa abrir no PC depende do próprio programa. Um Photoshop, 
 
 ## Requisitos
 
-- **PC:** Windows 10 ou 11, com [Python 3.10+](https://www.python.org/downloads/). Na instalação do Python, marque **"Add Python to PATH"**.
+- **PC:** Windows 10 ou 11. O Python é instalado sozinho pelo instalador, se você ainda não tiver.
 - **Celular:** Android 7 ou mais novo, com o Google Chrome.
-- **Mesma rede Wi-Fi** para o celular e o PC (o PC pode estar no cabo de rede do mesmo roteador).
-- *(Opcional)* **cabo USB de dados**, só se for usar o modo com cabo.
+- **Mesma rede:** celular e PC no mesmo Wi-Fi. O PC também pode estar no cabo de rede do mesmo roteador.
 
 ## Instalação
 
-### 1. No PC
+### 1. No PC (2 cliques)
 
 1. Baixe este repositório: botão verde **Code → Download ZIP**. Extraia onde quiser, por exemplo em `Documentos\STREAMING DECK`.
-2. Rode **`INSTALAR.bat`**. Ele baixa o ADB oficial do Google e cria um atalho na Área de Trabalho.
-3. Rode **`INICIAR.bat`**. O editor abre em `http://localhost:8765/editor`.
+2. Dê dois cliques em **`INSTALAR.bat`**. Ele faz tudo sozinho:
+   - **Python:** se não houver o Python 3.10+, baixa o oficial do python.org e instala só para o seu usuário, sem pedir administrador e sem você marcar nada;
+   - **Rede e firewall:** libera a porta 8765 só em redes **Privadas**. Se a rede de casa estiver como **Pública**, pergunta se pode mudar. O Windows pede permissão de administrador **uma vez**;
+   - **Atalhos:** cria o atalho na Área de Trabalho e pergunta se o deck deve ligar junto com o Windows;
+   - **Editor:** liga o servidor e abre o editor no navegador.
 
-Na primeira execução, a página 1 é preenchida com programas que você já tem instalados (navegador, Adobe, DaVinci, VS Code etc.).
+Na primeira execução, a página 1 já vem com programas que você tem instalados (navegador, Adobe, DaVinci, VS Code etc.). Depois, para ligar o deck, use o atalho **STREAMING DECK** da Área de Trabalho (ou `INICIAR.bat`).
 
-### 2. Liberar no firewall (uma vez)
+### 2. No celular (uma vez)
 
-1. No Windows, deixe a rede da sua casa como **Privada**: **Configurações → Rede e Internet →** sua rede **→ Perfil de rede: Privada**.
-2. Rode **`tools\liberar_wifi.bat`** e aceite o pedido de administrador. Ele libera a porta 8765 só em redes privadas.
-
-### 3. No celular
+O painel **"Conexão Wi-Fi"** do editor mostra este passo a passo, com o endereço certo do seu PC e um botão para copiar:
 
 1. Conecte o celular no mesmo Wi-Fi do PC.
-2. No Chrome, abra `chrome://flags`, procure **"Insecure origins treated as secure"**, escreva o endereço mostrado no editor (ex.: `http://192.168.1.10:8765`), mude para **Enabled** e toque em **Relaunch**. Sem isso o Chrome não deixa instalar o app numa rede local.
-3. Abra o endereço no Chrome (ou leia o QR code do editor) e digite o **PIN** do painel **"Conexão Wi-Fi"** do editor.
-4. Toque em **⋮ → Instalar app** e confirme. Abra sempre pelo ícone **Streaming Deck**: ele entra em tela cheia, na horizontal.
+2. No Chrome, abra `chrome://flags`, procure **"Insecure origins treated as secure"**, cole o endereço do editor (ex.: `http://192.168.1.10:8765`), mude para **Enabled** e toque em **Relaunch**. Sem isso o Chrome não deixa instalar o app numa rede local.
+3. Abra o endereço (ou leia o QR code do editor) e digite o **PIN**.
+4. Toque em **⋮ → Instalar app**. Abra sempre pelo ícone **Streaming Deck**: ele entra em tela cheia, na horizontal.
 
-**Dica:** reserve um IP fixo para o PC nas configurações do roteador (DHCP reservado). Se o IP do PC mudar, o app instalado deixa de achar o PC.
+**Dica:** reserve um IP fixo para o PC no roteador (DHCP reservado). Se o IP do PC mudar, o app instalado deixa de achar o PC.
 
 <details>
 <summary>Modo com cabo USB (opcional)</summary>
 
-1. **Configurações → Sobre o telefone → Informações do software.** Toque **7 vezes** em **Número de compilação** para liberar as Opções do desenvolvedor.
-2. **Configurações → Opções do desenvolvedor →** ative **Depuração USB**.
-3. No editor, marque **"Usar também o cabo USB"** e conecte o cabo. No aviso **"Permitir depuração USB?"**, marque **"Sempre permitir deste computador"** e toque em **Permitir**.
+1. Rode **`tools\instalar_adb.bat`**, que baixa o ADB oficial do Google.
+2. No celular: **Configurações → Sobre o telefone → Informações do software**, toque **7 vezes** em **Número de compilação** e ative **Depuração USB** em **Opções do desenvolvedor**.
+3. No editor, marque **"Usar também o cabo USB"** e conecte o cabo. No aviso do celular, marque **"Sempre permitir deste computador"** e toque em **Permitir**.
 4. O painel abre sozinho em `http://localhost:8765`. Instale pelo **⋮ → Instalar app**.
 
 </details>
 
-### 4. (Opcional) Iniciar junto com o Windows
+### Iniciar junto com o Windows
 
-Rode **`LIGAR INICIO AUTOMATICO.bat`**. O servidor passa a iniciar escondido sempre que o Windows ligar. Para desfazer, use `DESLIGAR INICIO AUTOMATICO.bat`.
+O instalador pergunta. Para mudar depois, use **`LIGAR INICIO AUTOMATICO.bat`** ou **`DESLIGAR INICIO AUTOMATICO.bat`**.
 
 ## Uso
 
@@ -102,11 +101,12 @@ Rode **`LIGAR INICIO AUTOMATICO.bat`**. O servidor passa a iniciar escondido sem
 
 | Arquivo | O que faz |
 |---|---|
-| `INSTALAR.bat` | Baixa o ADB e cria o atalho na Área de Trabalho |
+| `INSTALAR.bat` | Instala tudo: Python (se faltar), firewall, atalhos, e liga o deck |
 | `INICIAR.bat` | Liga o servidor e abre o editor |
 | `PARAR.bat` | Desliga o servidor |
 | `LIGAR/DESLIGAR INICIO AUTOMATICO.bat` | Inicia (ou não) o servidor junto com o Windows |
-| `tools\liberar_wifi.bat` | Libera a porta 8765 no firewall para redes privadas |
+| `tools\liberar_wifi.bat` | Refaz a liberação do firewall (se mudou de rede ou recusou o administrador) |
+| `tools\instalar_adb.bat` | Baixa o ADB, só para o modo com cabo |
 | `tools\diag.bat` | Diagnóstico do celular e da conexão (`logs\diag.txt`) |
 | `tools\otimizar_celular.bat` | Otimização **segura e reversível** do celular (detalhes abaixo) |
 | `tools\reverter_otimizacao.bat` | Desfaz a otimização |
@@ -124,7 +124,7 @@ Ele **não apaga** fotos, vídeos nem arquivos pessoais.
 
 | Sintoma | Causa provável |
 |---|---|
-| Página não abre no celular | Celular em outra rede (ex.: rede de visitantes), rede do PC como **Pública** ou `liberar_wifi.bat` não executado |
+| Página não abre no celular | Celular em outra rede (ex.: rede de visitantes), rede do PC como **Pública**, ou o pedido de administrador foi recusado: rode `tools\liberar_wifi.bat` |
 | Celular pede o PIN de novo | Os dados do Chrome foram apagados, ou um novo PIN foi gerado no editor |
 | Sem "Instalar app" / sem tela cheia | Falta o passo do `chrome://flags`, ou o app foi aberto pelo Chrome em vez do ícone |
 | Parou de conectar de repente | O IP do PC mudou: reserve um IP fixo no roteador |
@@ -173,9 +173,7 @@ Celular (app PWA no Chrome)  ──WebSocket──►  Wi-Fi (ou cabo USB via ad
 - **Lightweight:** no Python dependencies, ~25 MB RAM when idle.
 
 **Setup:**
-1. Install Python 3.10+ on Windows.
-2. Run `INSTALAR.bat`, then `INICIAR.bat`.
-3. Set your home network to Private and run `tools\liberar_wifi.bat` (firewall).
-4. On the phone, add the PC address to `chrome://flags` → "Insecure origins treated as secure", open it, enter the PIN and install the app from Chrome's menu.
+1. Download the ZIP and run `INSTALAR.bat`. It installs Python if needed (official python.org build, per-user), opens the firewall port on private networks, creates shortcuts and starts the deck.
+2. On the phone, add the PC address to `chrome://flags` → "Insecure origins treated as secure", open it, enter the PIN and install the app from Chrome's menu.
 
 The editor runs at `http://localhost:8765/editor`.
