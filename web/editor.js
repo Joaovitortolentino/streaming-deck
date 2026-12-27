@@ -64,7 +64,10 @@
       const k = el.dataset.theme;
       if (el.type === 'checkbox') el.checked = !!t[k]; else el.value = t[k];
     });
-    document.querySelectorAll('[data-phone]').forEach(el => { el.checked = S.cfg.phone?.[el.dataset.phone] !== false; });
+    document.querySelectorAll('[data-phone]').forEach(el => {
+      const v = S.cfg.phone?.[el.dataset.phone];
+      el.checked = el.dataset.phone === 'usb' ? v === true : v !== false;
+    });
     $('cols').value = S.cfg.grid.cols; $('rows').value = S.cfg.grid.rows;
     const pv = $('preview').style;
     pv.setProperty('--bg1', t.bg1); pv.setProperty('--bg2', t.bg2);
@@ -359,10 +362,67 @@
   });
 
   // ---------------------------------------------------------------- status e sincronia
+  // ---------------------------------------------------------------- painel Wi-Fi
+  let wifiKey = '';
+  async function renderWifi() {
+    let w;
+    try { w = await get('/api/wifi'); } catch (e) { return; }
+    const key = JSON.stringify([w.pin, w.ips, w.phones, w.enabled]);
+    if (key === wifiKey) return w;
+    wifiKey = key;
+    const box = $('wifi');
+    if (!w.enabled) {
+      box.innerHTML = '<span class="muted">Wi-Fi desligado.</span><button id="wifi-on">Ligar Wi-Fi</button>';
+      $('wifi-on').onclick = async () => { await post('/api/wifi', { enabled: true }); toast('Reinicie o servidor (PARAR + INICIAR)'); };
+      return w;
+    }
+    if (!w.ips.length) {
+      box.innerHTML = '<span class="muted">O notebook não está conectado a nenhuma rede Wi-Fi.</span>';
+      return w;
+    }
+    const url = `http://${w.ips[0]}:${w.port}`;
+    box.innerHTML = `
+      <div class="lbl">No celular, abra</div><div class="addr">${esc(url)}</div>
+      <div class="lbl">PIN</div><div class="pin">${esc(w.pin)}</div>
+      <div class="qr" id="qr"></div>
+      <div class="muted" id="qrtxt" style="text-align:center">Ou aponte a câmera do celular para o QR code</div>
+      <div class="lbl">Celulares conectados</div>
+      <div>${w.phones.length ? w.phones.map(esc).join('<br>') : '<span class="muted">nenhum</span>'}</div>
+      ${w.ips.length > 1 ? `<div class="lbl">Outros endereços</div><div class="addr">${w.ips.slice(1).map(ip => esc(`http://${ip}:${w.port}`)).join('<br>')}</div>` : ''}
+      <details class="passos"${w.phones.length ? '' : ' open'}><summary>Primeira vez? Passo a passo no celular</summary><ol>
+        <li>Conecte o celular no <b>mesmo Wi-Fi</b> deste PC.</li>
+        <li>No Chrome do celular, abra <b>chrome://flags</b> e procure <b>Insecure origins treated as secure</b>.</li>
+        <li>No campo, escreva <b>${esc(url)}</b>, mude para <b>Enabled</b> e toque em <b>Relaunch</b>.
+          <button id="wifi-copy" class="ghost">Copiar endereço</button></li>
+        <li>Abra o endereço acima (ou leia o QR code) e digite o PIN.</li>
+        <li>No menu <b>⋮</b> do Chrome, toque em <b>Instalar app</b>. Depois, abra sempre pelo ícone.</li>
+      </ol></details>
+      <button id="wifi-pin" class="ghost">Gerar novo PIN (desconecta os celulares)</button>`;
+    if (window.QRCode) new QRCode($('qr'), { text: `${url}/?k=${w.pin}`, width: 168, height: 168, correctLevel: QRCode.CorrectLevel.M });
+    else { $('qr').remove(); $('qrtxt').remove(); }
+    $('wifi-copy').onclick = () => navigator.clipboard.writeText(url).then(() => toast('Endereço copiado'), () => toast(url));
+    $('wifi-pin').onclick = async () => {
+      if (!confirm('Gerar um novo PIN? Os celulares pareados precisarão digitar o PIN novo.')) return;
+      await post('/api/wifi', { newPin: true }); wifiKey = ''; renderWifi(); toast('Novo PIN gerado');
+    };
+    return w;
+  }
+
   async function pollStatus() {
     const pill = $('adb');
     try {
+      const w = await renderWifi();
       const s = await get('/api/status');
+      if (w && w.phones && w.phones.length) {
+        pill.className = 'pill ok'; pill.textContent = '● Celular conectado via Wi-Fi';
+        if (!S.dirty && !S.saving && s.version > S.cfg.version) { S.cfg = await get('/api/config'); normalize(); renderAll(); }
+        setTimeout(pollStatus, 2000); return;
+      }
+      if (!S.cfg.phone || !S.cfg.phone.usb) {
+        pill.className = 'pill'; pill.textContent = 'Aguardando o celular no Wi-Fi';
+        if (!S.dirty && !S.saving && s.version > S.cfg.version) { S.cfg = await get('/api/config'); normalize(); renderAll(); }
+        setTimeout(pollStatus, 2000); return;
+      }
       const online = (s.devices || []).some(d => d.state === 'device');
       const unauth = (s.devices || []).some(d => d.state === 'unauthorized');
       pill.className = 'pill ' + (!s.adb ? 'bad' : online ? 'ok' : unauth ? 'warn' : '');

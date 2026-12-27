@@ -14,6 +14,7 @@ window.DECK_GLYPHS = (() => {
     bright_up: S('<circle cx="12" cy="12" r="4.4" fill="currentColor"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.4 4.4l2.1 2.1M17.5 17.5l2.1 2.1M4.4 19.6l2.1-2.1M17.5 6.5l2.1-2.1"/>'),
     mic_on: S(MIC),
     mic_off: S(MIC + '<path d="M3 3l18 18" stroke-width="2.4"/>'),
+    reboot_linux: S('<path d="M12 3v8"/><path d="M6.3 6.6a8 8 0 1 0 11.4 0"/>'),
     youtube: '<svg viewBox="0 0 24 24"><rect x="1.5" y="4.5" width="21" height="15" rx="4.6" fill="#ff2a2a"/><path d="M10 8.7v6.6l5.7-3.3Z" fill="#fff"/></svg>',
     play: S('<path d="M7 4v16l13-8Z" fill="currentColor" stroke="none"/>'),
     pause: S('<path d="M8 5v14M16 5v14" stroke-width="3.2"/>'),
@@ -27,7 +28,7 @@ window.DECK_GLYPHS = (() => {
   };
   const COLORS = {
     media: ['#5b93ff', '#2453c9'], vol: ['#2fd39a', '#0f8a5f'], bright: ['#ffbf3c', '#e07b00'],
-    mic: ['#a878ff', '#6b35d6'], micOff: ['#ff6464', '#c02626'], yt: ['#3a3a3a', '#141414'],
+    mic: ['#a878ff', '#6b35d6'], os: ['#ffb347', '#e0571b'], micOff: ['#ff6464', '#c02626'], yt: ['#3a3a3a', '#141414'],
   };
   const ACTIONS = [
     { a: 'media_prev', n: 'Anterior', c: 'media' },
@@ -41,6 +42,7 @@ window.DECK_GLYPHS = (() => {
     { a: 'mic_toggle', n: 'Microfone (liga/muta)', c: 'mic' },
     { a: 'mic_on', n: 'Ligar microfone', c: 'mic' },
     { a: 'mic_off', n: 'Mutar microfone', c: 'micOff' },
+    { a: 'reboot_linux', n: 'Reiniciar no Linux', c: 'os', confirm: 'Reiniciar o notebook no Linux? O que não estiver salvo será perdido.' },
   ];
   const byAction = Object.fromEntries(ACTIONS.map(x => [x.a, x]));
 
@@ -66,5 +68,5 @@ window.DECK_GLYPHS = (() => {
     return `<span class="glyph" style="background:linear-gradient(160deg,${c1},${c2})">${glyph}</span>` +
       (badge ? `<span class="badge">${badge}</span>` : '');
   }
-  return { G, ACTIONS, tile };
+  return { G, ACTIONS, tile, byAction };
 })();

@@ -112,6 +112,9 @@
       if (!connect.reported) {
         connect.reported = true;
         const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+        metric({ kind: 'tela', secure: window.isSecureContext,
+                 mode: ['fullscreen', 'standalone', 'minimal-ui', 'browser'].find(m => matchMedia('(display-mode: ' + m + ')').matches),
+                 fullscreenApi: !!document.documentElement.requestFullscreen, w: innerWidth, h: innerHeight });
         metric({ kind: 'startup', fromCache: startedFromCache, htmlPronto: Math.round(nav.responseEnd || 0),
                  scriptInicio: Math.round(T0), primeiroDesenho: firstRenderMs, conectado: Math.round(performance.now()) });
       }
@@ -148,7 +151,7 @@
         if (m.v !== version) ws.send(JSON.stringify({ t: 'get' }));
       }
     };
-    ws.onclose = () => { wsReady = false; setOnline(false); later(); };
+    ws.onclose = () => { wsReady = false; setOnline(false); checkPaired(); later(); };
     ws.onerror = () => { try { ws.close(); } catch (e) {} };
   }
   function later() { setTimeout(connect, retry); retry = Math.min(retry * 1.6, 2000); }
@@ -174,10 +177,12 @@
     fire(t);
   });
   $pages.addEventListener('contextmenu', e => e.preventDefault());
-  document.addEventListener('pointerup', goFullscreen, { once: true });
+  document.addEventListener('pointerup', goFullscreen);   // tenta a cada toque ate conseguir
 
   function fire(t) {
     const b = btnById[t.dataset.id];
+    const meta = b && b.type === 'sys' && GL && GL.byAction[b.action];
+    if (meta && meta.confirm && !t.dataset.confirmed) { askConfirm(meta.confirm, () => { t.dataset.confirmed = '1'; fire(t); delete t.dataset.confirmed; }); return; }
     if (b && b.type === 'youtube') openPlayer();
     if (wsReady) {
       const n = ++seq;
@@ -193,16 +198,25 @@
   }
 
   // ---------------------------------------------------------------- tela cheia e tela ligada
+  function isInstalled() {
+    return matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches;
+  }
   function goFullscreen() {
-    const installed = matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches;
     const el = document.documentElement;
-    if (!installed && !document.fullscreenElement && el.requestFullscreen) {
+    if (!isInstalled() && !document.fullscreenElement && el.requestFullscreen) {
       el.requestFullscreen({ navigationUI: 'hide' })
-        .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}))
-        .catch(() => {});
+        .then(() => { $fs.hidden = true; screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); })
+        .catch(e => metric({ kind: 'fullscreen_erro', msg: String(e && e.message || e) }));
     }
     keepAwake();
   }
+  // botao visivel de tela cheia enquanto o app estiver no navegador
+  const $fs = document.createElement('button');
+  $fs.id = 'fsbtn'; $fs.textContent = '⛶  Tela cheia';
+  $fs.hidden = isInstalled();
+  document.body.appendChild($fs);
+  $fs.addEventListener('click', goFullscreen);
+  document.addEventListener('fullscreenchange', () => { $fs.hidden = !!document.fullscreenElement || isInstalled(); });
   let lock = null;
   async function keepAwake() {
     try { if (!lock && 'wakeLock' in navigator) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) {}
@@ -214,6 +228,19 @@
       if (!wsReady) { retry = 100; connect(); }
     }
   });
+
+  // ---------------------------------------------------------------- confirmacao (acoes perigosas)
+  function askConfirm(text, ok) {
+    const box = document.createElement('div');
+    box.id = 'confirm';
+    box.innerHTML = `<div class="cbox"><p>${esc(text)}</p><div class="cbtns"><button class="cno">Cancelar</button><button class="cyes">Reiniciar</button></div></div>`;
+    document.body.appendChild(box);
+    const close = () => box.remove();
+    box.querySelector('.cno').onclick = close;
+    box.querySelector('.cyes').onclick = () => { close(); ok(); };
+    box.onclick = e => { if (e.target === box) close(); };
+    setTimeout(() => { if (box.isConnected) close(); }, 8000);
+  }
 
   // ---------------------------------------------------------------- controles do sistema
   function refreshGlyphs() {
@@ -338,6 +365,21 @@
   if (cached) { startedFromCache = true; setConfig(cached, false); }
   firstRenderMs = cached ? Math.round(performance.now()) : null;
   connect();
+  // celular ainda nao pareado (ou PIN trocado no PC): volta para a tela do PIN
+  async function checkPaired() {
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      if (r.status === 401) {
+        try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) {}
+        location.replace('/?pair=1');
+      }
+    } catch (e) {}
+  }
+  // sem "contexto seguro" o Chrome bloqueia tela ligada e app instalado: avisa uma vez
+  if (!window.isSecureContext && location.hostname !== 'localhost') {
+    let shown = false; try { shown = localStorage.getItem('deck_secure_hint') === '1'; localStorage.setItem('deck_secure_hint', '1'); } catch (e) {}
+    if (!shown) setTimeout(() => toast('Ative a opção do Chrome do LEIA-ME para tela cheia e app instalado'), 1500);
+  }
   // reserva: se o WebSocket nao abrir (ex.: rede estranha), busca por HTTP
   setTimeout(() => {
     if (!cfg) fetch('/api/config', { cache: 'no-store' }).then(r => r.json()).then(c => setConfig(c, true)).catch(() => {});

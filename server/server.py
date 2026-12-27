@@ -9,6 +9,8 @@ STREAMING DECK - servidor local (somente biblioteca padrao do Python).
 import base64
 import ctypes
 import hashlib
+import ipaddress
+import secrets
 import json
 import logging
 import mimetypes
@@ -99,6 +101,13 @@ def run_ps(script, *args, timeout=60):
 
 # --------------------------------------------------------------------------- config
 _cfg_lock = threading.Lock()
+
+
+ACTIVITY = {"t": time.time()}      # ultimo uso (toque, controle, YouTube)
+
+
+def touch_activity():
+    ACTIVITY["t"] = time.time()
 
 
 _cfg_mem = {"cfg": None, "json": None}  # config em memoria: o caminho do toque nao toca no disco
@@ -482,7 +491,7 @@ class AdbWatcher(threading.Thread):
 
     def run(self):
         if not ADB.exists():
-            self.status["message"] = "ADB nao encontrado. Rode o INSTALAR.bat."
+            self.status["message"] = "ADB nao encontrado. Rode tools\\instalar_adb.bat."
             return
         self.adb("start-server", timeout=40)
         threading.Thread(target=self.keep_reverse, daemon=True).start()
@@ -550,32 +559,6 @@ class AdbWatcher(threading.Thread):
         """Seguranca extra: se o servidor do adb reiniciar, recria o tunel."""
         while True:
             time.sleep(5)
-            flag = ROOT / "tools" / "bench.flag"
-            if flag.exists():
-                try:
-                    flag.unlink()
-                except OSError:
-                    pass
-                for c in list(_ws_clients):
-                    try:
-                        c.send({"t": "bench"})
-                    except Exception:
-                        pass
-            b = app_build()
-            if getattr(self, "_build", b) != b:
-                broadcast({"t": "build", "b": b})   # arquivos do app mudaram: celulares recarregam
-            self._build = b
-            ytflag = ROOT / "tools" / "yt.url"
-            if ytflag.exists():  # teste: abre um link no YouTube do deck
-                try:
-                    url = ytflag.read_text("utf-8").strip()
-                    ytflag.unlink()
-                    with YT.lock:
-                        YT.ensure()
-                        YT.page.call("Page.navigate", {"url": url})
-                    log.info("YouTube navegou para %s", url)
-                except Exception:
-                    log.exception("yt.url")
             for s in list(self.ready):
                 try:
                     self.ensure_reverse(s)
@@ -633,7 +616,8 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 class WsClient:
-    def __init__(self, sock):
+    def __init__(self, sock, ip=""):
+        self.ip = ip
         self.sock = sock
         self.lock = threading.Lock()
 
@@ -710,6 +694,21 @@ class SysHost:
         self.q = None
         self.lock = threading.Lock()
         self.state = {}
+        self.last_use = 0.0
+
+    def alive(self):
+        return self.p is not None and self.p.poll() is None
+
+    def stop(self):
+        with self.lock:
+            if self.alive():
+                try:
+                    self.p.stdin.close()
+                    self.p.kill()
+                except Exception:
+                    pass
+                log.info("controlador de volume/brilho desligado (ocioso)")
+            self.p = None
 
     def _start(self):
         self.q = _queue.Queue()
@@ -728,6 +727,7 @@ class SysHost:
     def cmd(self, line, timeout=4.0):
         if not IS_WIN:
             return dict(self.state)
+        self.last_use = time.time()
         with self.lock:
             first = self.p is None or self.p.poll() is not None
             if first:
@@ -754,6 +754,13 @@ class SysHost:
         if a in ("media_play", "media_next", "media_prev"):
             press_vk(VK[a])
             return None
+        if a == "reboot_linux":
+            r = subprocess.run(["schtasks", "/run", "/tn", r"\StreamingDeck\Reiniciar no Linux"],
+                               capture_output=True, text=True, creationflags=NO_WINDOW)
+            if r.returncode != 0:
+                raise RuntimeError("Botao Linux nao configurado: rode tools\\configurar_dualboot.bat")
+            log.info("reiniciando no Linux")
+            return None
         if a in ("vol_up", "vol_down", "vol_mute"):
             # teclas de volume do proprio Windows: aparece o indicador nativo de volume na tela
             for _ in range(1 if a == "vol_mute" else 2):   # 2 toques = 4%
@@ -779,10 +786,12 @@ class Osd:
     def __init__(self):
         self.q = _queue.Queue()
         self.started = False
+        self.last = 0.0
 
     def show(self, kind, value):
         if not IS_WIN:
             return
+        self.last = time.time()
         if not self.started:
             self.started = True
             threading.Thread(target=self._run, daemon=True).start()
@@ -872,10 +881,15 @@ class Osd:
                 if state["hide"]:
                     root.after_cancel(state["hide"])
                 state["hide"] = root.after(1500, fade)
-            root.after(25, poll)
+            if not item and state["alpha"] <= 0 and time.time() - self.last > 300:
+                root.destroy()          # ocioso: libera a memoria do indicador
+                return
+            root.after(25 if state["alpha"] > 0 or time.time() - self.last < 3 else 150, poll)
 
         poll()
         root.mainloop()
+        self.started = False
+        log.info("indicador de tela desligado (ocioso)")
 
 
 OSD = Osd()
@@ -898,11 +912,13 @@ def sys_poll():
     tick = 0
     while True:
         time.sleep(2)
-        if not _ws_clients or not IS_WIN:
+        if not _ws_clients or not IS_WIN or not SYS.alive():
             continue
         tick += 1
         before = dict(SYS.state)
+        keep = SYS.last_use
         st = SYS.cmd("state" if tick % 5 == 0 else "quick")
+        SYS.last_use = keep   # acompanhar nao conta como uso
         if st != before:
             broadcast({"t": "sys", **st})
 
@@ -1226,6 +1242,29 @@ class YouTube:
 YT = YouTube()
 
 
+def migrate_v4():
+    """Adiciona a pagina 'Sistema' com o botao de reiniciar no Linux (uma vez so)."""
+    cfg = load_config()
+    if cfg.get("features", {}).get("v4"):
+        return
+    try:
+        tem_tarefa = subprocess.run(["schtasks", "/query", "/tn", r"\StreamingDeck\Reiniciar no Linux"],
+                                    capture_output=True, creationflags=NO_WINDOW).returncode == 0
+    except OSError:
+        tem_tarefa = False
+    if not tem_tarefa:   # so cria a pagina se o dual boot estiver configurado
+        cfg.setdefault("features", {})["v4"] = True
+        save_config(cfg)
+        return
+    cap = cfg["grid"]["cols"] * cfg["grid"]["rows"]
+    btn = {"id": uuid.uuid4().hex[:10], "name": "Linux", "type": "sys", "action": "reboot_linux",
+           "args": "", "focusIfOpen": False, "icon": None, "exe": "", "target": ""}
+    cfg["pages"].append({"id": uuid.uuid4().hex[:10], "name": "Sistema", "buttons": [btn] + [None] * (cap - 1)})
+    cfg.setdefault("features", {})["v4"] = True
+    save_config(cfg)
+    log.info("pagina Sistema adicionada")
+
+
 def migrate_v3():
     """Adiciona a pagina 'Controles' e o botao do YouTube (uma vez so)."""
     cfg = load_config()
@@ -1260,6 +1299,120 @@ def migrate_v3():
     cfg.setdefault("features", {})["v3"] = True
     save_config(cfg)
     log.info("pagina Controles e botao YouTube adicionados")
+
+
+# --------------------------------------------------------------------------- Wi-Fi: pareamento
+LOCAL_NAMES = {"localhost", "127.0.0.1", "[::1]"}
+_fail = {}   # ip -> [tentativas, bloqueado_ate]
+
+
+def wifi_cfg():
+    return get_config().get("wifi") or {}
+
+
+def lan_ips():
+    ips = []
+    try:
+        s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s_.connect(("10.255.255.255", 1))          # nao envia nada; so descobre a interface de saida
+        ips.append(s_.getsockname()[0])
+        s_.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.append(info[4][0])
+    except OSError:
+        pass
+    out = []
+    for ip in ips:
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if a.is_private and not a.is_loopback and not a.is_link_local and ip not in out:
+            out.append(ip)
+    return out
+
+
+def new_pairing(cfg):
+    cfg.setdefault("wifi", {})
+    cfg["wifi"]["pin"] = f"{secrets.randbelow(1000000):06d}"
+    cfg["wifi"]["secret"] = secrets.token_hex(24)
+    return cfg
+
+
+def pin_try(ip, pin):
+    """Confere o PIN com limite de tentativas (5 erros = 2 minutos bloqueado)."""
+    n, until = _fail.get(ip, [0, 0])
+    if time.time() < until:
+        return False, "Muitas tentativas. Aguarde 2 minutos."
+    if secrets.compare_digest(str(pin).strip(), str(wifi_cfg().get("pin", ""))):
+        _fail.pop(ip, None)
+        return True, ""
+    n += 1
+    _fail[ip] = [0, time.time() + 120] if n >= 5 else [n, 0]
+    return False, "PIN incorreto."
+
+
+def migrate_v5():
+    """Modo sem fio: liga o Wi-Fi, cria o PIN e deixa o cabo como opcional."""
+    cfg = load_config()
+    if cfg.get("features", {}).get("v5"):
+        return
+    new_pairing(cfg)
+    cfg["wifi"]["enabled"] = True
+    cfg.setdefault("phone", {})["usb"] = False
+    cfg.setdefault("features", {})["v5"] = True
+    save_config(cfg)
+    log.info("modo Wi-Fi ativado")
+
+
+def housekeeping():
+    """Tarefas leves a cada 5 s: atualizacao do app e desligar o que esta ocioso."""
+    build = app_build()
+    trimmed = False
+    while True:
+        time.sleep(5)
+        try:
+            b = app_build()
+            if b != build:
+                broadcast({"t": "build", "b": b})   # arquivos do app mudaram: celulares recarregam
+            build = b
+            flag = ROOT / "tools" / "bench.flag"
+            if flag.exists():
+                flag.unlink()
+                broadcast({"t": "bench"})
+            ytflag = ROOT / "tools" / "yt.url"
+            if ytflag.exists():
+                url = ytflag.read_text("utf-8").strip()
+                ytflag.unlink()
+                with YT.lock:
+                    YT.ensure()
+                    YT.page.call("Page.navigate", {"url": url})
+            if SYS.alive() and time.time() - SYS.last_use > 300:
+                SYS.stop()
+            idle = time.time() - ACTIVITY["t"]
+            if idle > 60 and not trimmed and not YT.subs:
+                _apps_cache.update(t=0, data=None)
+                trim_memory()
+                trimmed = True
+            elif idle < 60:
+                trimmed = False
+        except Exception:
+            log.exception("housekeeping")
+
+
+def trim_memory():
+    """Devolve ao Windows a memoria que o servidor nao esta usando."""
+    import gc
+    gc.collect()
+    if IS_WIN:
+        try:
+            k = ctypes.windll.kernel32
+            ctypes.windll.psapi.EmptyWorkingSet(k.GetCurrentProcess())
+        except Exception:
+            pass
 
 
 # --------------------------------------------------------------------------- HTTP
@@ -1314,7 +1467,60 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}")
 
     def _host_ok(self):
-        return (self.headers.get("Host") or "").lower() in ALLOWED_HOSTS
+        host = (self.headers.get("Host") or "").lower()
+        name = host.rsplit(":", 1)[0] if not host.endswith("]") else host
+        if name in LOCAL_NAMES:
+            return True
+        if not wifi_cfg().get("enabled"):
+            return False
+        try:   # so endereco IP da rede local (protege contra DNS rebinding)
+            a = ipaddress.ip_address(name.strip("[]"))
+            return a.is_private and not a.is_loopback
+        except ValueError:
+            return False
+
+    def _is_local(self):
+        return self.client_address[0] in ("127.0.0.1", "::1")
+
+    def _origin_ok(self):
+        """Bloqueia sites abertos no navegador do PC de mandarem comandos para o deck."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        return urlparse(origin).netloc.lower() == (self.headers.get("Host") or "").lower()
+
+    def _cookie(self, name):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == name:
+                return v
+        return ""
+
+    def _authed(self):
+        if self._is_local():
+            return True
+        secret = wifi_cfg().get("secret", "")
+        return bool(secret) and secrets.compare_digest(self._cookie("deck_key"), secret)
+
+    def _redirect(self, location, cookie=None):
+        self.send_response(302)
+        self.send_header("Location", location)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _pair_page(self, error=""):
+        html = (WEB_DIR / "pair.html").read_text("utf-8").replace("{{ERRO}}", error)
+        self.send_response(200)
+        body = html.encode("utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Deck-Pair", "1")
+        self.end_headers()
+        self.wfile.write(body)
 
     # WebSocket
     def _websocket(self):
@@ -1327,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.flush()
         self.close_connection = True
-        client = WsClient(self.connection)
+        client = WsClient(self.connection, self.client_address[0])
         _ws_clients.add(client)
         try:
             while True:
@@ -1351,6 +1557,8 @@ class Handler(BaseHTTPRequestHandler):
     def _ws_message(self, client, msg):
         t = msg.get("t")
         n = msg.get("n")
+        if t in ("launch", "sys", "yt", "ytsub"):
+            touch_activity()
         if t == "launch":
             btn = find_button(get_config(), msg.get("id"))
             if not btn:
@@ -1400,12 +1608,35 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         p = unquote(u.path)
         q = parse_qs(u.query)
+        local, authed = self._is_local(), self._authed()
+        if p == "/" and not authed:
+            if "k" in q:
+                ok, err = pin_try(self.client_address[0], q["k"][0])
+                if ok:
+                    log.info("celular pareado: %s", self.client_address[0])
+                    return self._redirect("/", "deck_key=%s; Path=/; Max-Age=315360000; HttpOnly; SameSite=Strict"
+                                          % wifi_cfg().get("secret", ""))
+                return self._pair_page(err)
+            return self._pair_page()
+        if p == "/" and "k" in q:
+            return self._redirect("/")
         if p == "/ws" and "websocket" in (self.headers.get("Upgrade") or "").lower():
+            if not authed or not self._origin_ok():
+                return self._send(403, {"ok": False})
             return self._websocket()
         if p == "/":
             return self._file(WEB_DIR / "deck.html")
+        if not local and (p.startswith("/editor") or p in ("/api/status", "/api/apps", "/api/wifi")):
+            return self._send(403, {"ok": False, "error": "o editor so abre no proprio PC"})
+        if not authed and (p.startswith("/api/") or p.startswith("/icons/")):
+            return self._send(401, {"ok": False, "error": "celular nao pareado"})
         if p in ("/editor", "/editor/"):
             return self._file(WEB_DIR / "editor.html")
+        if p == "/api/wifi":
+            w = wifi_cfg()
+            phones = sorted({c.ip for c in _ws_clients if c.ip not in ("127.0.0.1", "::1")})
+            return self._send(200, {"enabled": bool(w.get("enabled")), "pin": w.get("pin", ""),
+                                    "ips": lan_ips(), "port": PORT, "phones": phones})
         if p == "/api/ping":
             return self._send(200, {"ok": True})
         if p == "/api/version":
@@ -1425,9 +1656,31 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_ok():
             return self._send(403, {"ok": False})
         p = urlparse(self.path).path
+        if not self._origin_ok():
+            return self._send(403, {"ok": False})
+        if not self._authed():
+            return self._send(401, {"ok": False, "error": "celular nao pareado"})
+        if not self._is_local() and p not in ("/api/launch", "/api/bench"):
+            return self._send(403, {"ok": False, "error": "so pelo editor no PC"})
         try:
             data = self._json()
+            if p == "/api/wifi":
+                cfg = load_config()
+                if "enabled" in data:
+                    cfg.setdefault("wifi", {})["enabled"] = bool(data["enabled"])
+                if data.get("newPin"):
+                    new_pairing(cfg)
+                    for c in list(_ws_clients):      # derruba os celulares pareados com o PIN antigo
+                        if c.ip not in ("127.0.0.1", "::1"):
+                            try:
+                                c.sock.close()
+                            except Exception:
+                                pass
+                save_config(cfg)
+                return self._send(200, {"ok": True, "pin": cfg["wifi"]["pin"],
+                                        "restart": "enabled" in data})
             if p == "/api/launch":
+                touch_activity()
                 btn = find_button(get_config(), data.get("id"))
                 if not btn:
                     return self._send(404, {"ok": False, "error": "Atalho nao encontrado"})
@@ -1442,7 +1695,13 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/config":
                 if not isinstance(data.get("pages"), list) or not data["pages"]:
                     return self._send(400, {"ok": False, "error": "config invalida"})
-                return self._send(200, {"ok": True, "version": save_config(data)})
+                ver = save_config(data)
+                if data.get("phone", {}).get("usb") and not watcher.is_alive():
+                    try:
+                        watcher.start()      # ligou o modo cabo no editor: comeca a vigiar o USB sem reiniciar
+                    except RuntimeError:     # ja rodou antes (ex.: ADB faltando): precisa reiniciar o servidor
+                        pass
+                return self._send(200, {"ok": True, "version": ver})
             if p == "/api/make-icon":
                 fn = make_icon(data.get("type", "path"), data.get("target", ""), bool(data.get("force")))
                 return self._send(200, {"ok": bool(fn), "icon": fn})
@@ -1483,8 +1742,16 @@ def boost_priority():
 
 def main():
     first_run = not CONFIG_FILE.exists()
+    bind = "127.0.0.1"
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+        if CONFIG_FILE.exists() and (json.loads(CONFIG_FILE.read_text("utf-8")).get("wifi") or {"enabled": True}).get("enabled", True):
+            bind = "0.0.0.0"
+        elif not CONFIG_FILE.exists():
+            bind = "0.0.0.0"
+    except Exception:
+        pass
+    try:
+        httpd = ThreadingHTTPServer((bind, PORT), Handler)
     except OSError:
         log.info("servidor ja esta rodando na porta %s", PORT)
         return
@@ -1497,13 +1764,19 @@ def main():
     boost_priority()
     try:
         migrate_v3()
+        migrate_v4()
+        migrate_v5()
     except Exception:
         log.exception("migracao v3")
     get_config()
-    watcher.start()
-    threading.Thread(target=lambda: SYS.cmd("state"), daemon=True).start()
+    if get_config().get("phone", {}).get("usb", False):
+        watcher.start()      # cabo USB: opcional
+    else:
+        watcher.status["message"] = "Modo Wi-Fi (cabo desativado)"
     threading.Thread(target=sys_poll, daemon=True).start()
-    log.info("STREAMING DECK rodando em http://localhost:%s", PORT)
+    threading.Thread(target=housekeeping, daemon=True).start()
+    log.info("STREAMING DECK rodando em %s:%s (Wi-Fi: %s)", bind, PORT, ", ".join(lan_ips()) or "sem rede")
+    trim_memory()
     httpd.serve_forever()
 
 
